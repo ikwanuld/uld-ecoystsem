@@ -300,7 +300,12 @@
     body.locked main { display: none; }
     .gate { min-height: calc(100vh - 6rem); justify-content: center; align-items: center; text-align: center; gap: 1rem; max-width: 380px; }
     .gate .sub { max-width: 30ch; line-height: 1.5; }
-    .gsi-slot { min-height: 44px; display: grid; place-items: center; margin-top: .5rem; }
+    .gate .btn.primary { flex: 0 0 auto; width: 100%; max-width: 300px; text-decoration: none; margin-top: .5rem; }
+    .gate details { width: 100%; text-align: left; border: 1px solid var(--border); border-radius: 12px; padding: .7rem .9rem; background: var(--surface); }
+    .gate summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+    .code-row { display: flex; gap: .5rem; margin-top: .7rem; }
+    .code-row input { flex: 1; min-width: 0; height: 44px; padding: 0 .8rem; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: .85rem ui-monospace, Menlo, monospace; }
+    .code-row .btn { flex: 0 0 auto; min-height: 44px; }
     .gate-err {
       font-size: .86rem; line-height: 1.5; color: var(--text); text-align: left;
       padding: .75rem 1rem; border-radius: 12px; width: 100%;
@@ -309,7 +314,6 @@
     }
     .gate-note { font-size: .75rem; color: var(--faint); }
     .account { display: flex; align-items: center; gap: .75rem; padding: .7rem .8rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
-    .account img { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 auto; background: var(--card); }
     .account .who { flex: 1; min-width: 0; }
     .account .who b { display: block; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .account .who span { display: block; font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -330,13 +334,23 @@
   </style>
 </head>
 <body>
-  <!-- Sign-in gate: only @airasia.com Google accounts get past this -->
+  <!-- Sign-in gate: only @airasia.com accounts get past this -->
   <section class="wrap gate" id="gate" hidden aria-labelledby="gateTitle">
     <div class="logo"><img id="gateLogo" alt="Teleport" width="84" height="84"></div>
     <h1 id="gateTitle">Teleport KUL · ULD Tools</h1>
     <p class="sub" data-i18n="gateSub"></p>
-    <div class="gsi-slot" id="gsiBtn"></div>
+    <a class="btn primary" id="signInBtn" href="#">
+      <svg class="i" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/></svg>
+      <span data-i18n="signInBtn"></span>
+    </a>
     <p class="gate-err" id="gateErr" role="alert" hidden></p>
+    <details id="codeBox">
+      <summary data-i18n="haveCode"></summary>
+      <div class="code-row">
+        <input id="codeIn" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-ph="codePh">
+        <button class="btn" id="codeBtn" data-i18n="useCode"></button>
+      </div>
+    </details>
     <p class="gate-note" data-i18n="gateNote"></p>
   </section>
 
@@ -412,10 +426,9 @@
       </div>
       <p class="field-help" data-i18n="openHelp"></p>
     </div>
-    <div class="field">
+    <div class="field" id="accountField">
       <div class="field-label" data-i18n="account"></div>
       <div class="account">
-        <img id="accPic" alt="" width="36" height="36" referrerpolicy="no-referrer">
         <div class="who"><b id="accName"></b><span id="accEmail"></span></div>
         <button class="btn" id="signOutBtn" data-i18n="signOut"></button>
       </div>
@@ -452,17 +465,20 @@
 
     // Bump this on every change. The service worker uses it as its cache
     // name, so phones pick up the new version automatically.
-    const APP_VERSION = '2.2.1';
+    const APP_VERSION = '2.3.0';
     const LAST_UPDATED = '2026-12-13';
 
-    // Sign-in: only Google accounts on this domain can open the hub.
-    // clientId: OAuth 2.0 "Web application" Client ID from Google Cloud Console
-    //           (Authorised JavaScript origin = the address the hub is hosted on).
-    // sessionDays: how long a sign-in is remembered on each phone.
+    // Sign-in: only @airasia.com accounts can open the hub.
+    // Sign-in is done by the small "ULD Tools – Sign-in" Apps Script web app
+    // (deployed "Anyone within airasia.com"). It signs a 30-day pass with its
+    // private key; the hub checks the pass with publicKey below.
+    // enabled:   set to true once signInUrl is filled in.
+    // signInUrl: the /exec URL of the sign-in web app.
     const AUTH = {
-      clientId: '', // TODO: paste your Client ID, e.g. '1234567890-abc123.apps.googleusercontent.com'
+      enabled: false,
+      signInUrl: 'https://script.google.com/a/macros/airasia.com/s/AKfycby7BJp8utoo9d1HhOFpsMZr-A4OOGkEn1m_E0RqVev99c7hutgEmm3F-Rz2BSXaBCxD/exec', // TODO: e.g. 'https://script.google.com/a/macros/airasia.com/s/AKfy.../exec'
       domain: 'airasia.com',
-      sessionDays: 30
+      publicKey: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApAEd3WGjFkjPCtCTGEUWsR08Ic/qYWjASAKnDOTIImDqLpS4rLUvmZ0oCkjfeOuDJUKe8BTKxWQsPDv/osiesDgBl3frwtsIoypSL+Pmezq+j4WW6Jjia5Fg50eQmkMamsiR1ncpkgC0gsSJd0DEuJBJt/xx3/vOD4fjicovpnqPqsmPRwKzGL0HNAaWBJDOh9J3zgHr9lAxmGiL8F37aQEXJ1LZG7rnfpROqU6vTQPMMle4vKOCHz/l0r/tgzgZ/LQtIUrM/7CE4yq68Iz19UsUR+njUoYkuxo5o8FiILfUWN2OB4Y9YRfqaIRK2NVaxygd80I40IGJzLOpT3gqjQIDAQAB'
     };
 
     // Banner at the top. Set to null to hide.
@@ -545,12 +561,16 @@
         qrBtn: 'Show QR code', qrHead: 'QR codes', qrHub: 'ULD Tools hub', qrSub: 'Point a phone camera at this code',
         qrSubTool: 'Scan, then sign in with an @airasia.com account', copyLink: 'Copy link',
         dismiss: 'Dismiss',
-        gateSub: 'Sign in with your @airasia.com Google account to continue.',
+        gateSub: 'Sign in with your @airasia.com account to continue.',
         gateNote: 'Only airasia.com accounts can open this page.',
+        signInBtn: 'Sign in with airasia.com',
+        haveCode: 'Have a sign-in code? (iPhone app)', codePh: 'Paste code here', useCode: 'Use code',
         wrongDomain: e => `${e} is not an @airasia.com account. Please sign in with your work account.`,
-        notConfigured: 'Sign-in is not set up yet. Add the Google Client ID to AUTH in index.html.',
-        gsiFail: 'Could not load Google sign-in. Check your connection and try again.',
-        badToken: 'Sign-in could not be verified. Please try again.',
+        notConfigured: 'Sign-in is not set up yet. Add the sign-in web app URL to AUTH in index.html.',
+        badToken: 'This sign-in could not be verified. Please sign in again.',
+        expired: 'Your sign-in has expired. Please sign in again.',
+        noCrypto: 'This browser cannot check sign-ins. Open the hub over https in Chrome or Safari.',
+        signedIn: 'Signed in',
         account: 'Account', signOut: 'Sign out', signedOut: 'Signed out'
       }
     };
@@ -873,105 +893,112 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(true); });
 
     /* =====================================================================
-       SIGN-IN GATE (Google Identity Services)
-       Note: this runs in the browser. It keeps outsiders off the page, but the
-       page source itself is still downloadable. The apps behind the links are
-       protected separately by Google (airasia.com-only Apps Script deployments).
+       SIGN-IN GATE (Apps Script pass, RSA-signed)
+       The pass is "payload.signature". The payload holds the email (e),
+       audience (a), issued (i) and expiry (x). Only the sign-in web app has
+       the private key, so a pass cannot be faked or edited.
+       Note: this check runs in the browser. It keeps outsiders off the page,
+       but the page source itself is still downloadable. The apps behind the
+       links are protected separately (airasia.com-only Apps Script deployments).
        ===================================================================== */
-    const domainRe = new RegExp('@' + AUTH.domain.replace(/\./g, '\\.') + '$', 'i');
-    function validSession(s) { return !!(s && s.email && domainRe.test(s.email) && s.until > Date.now()); }
+    const PASS_AUDIENCE = 'uld-tools-hub';
+    const b64uBytes = s => {
+      const b = s.replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(b + '==='.slice((b.length + 3) % 4));
+      return Uint8Array.from(bin, c => c.charCodeAt(0));
+    };
+    let pubKeyP = null;
+    function publicKey() {
+      if (!pubKeyP) pubKeyP = crypto.subtle.importKey('spki', b64uBytes(AUTH.publicKey),
+        { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+      return pubKeyP;
+    }
 
-    function decodeJwt(token) {
-      const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      const bin = atob(part + '==='.slice((part.length + 3) % 4));
-      return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    // Resolves to the pass's details, or throws Error('bad' | 'expired' | 'domain' | 'crypto').
+    async function verifyPass(pass) {
+      if (!window.crypto || !crypto.subtle) throw new Error('crypto');
+      const parts = String(pass || '').trim().split('.');
+      if (parts.length !== 2 || !parts[0] || !parts[1]) throw new Error('bad');
+      let ok = false;
+      try {
+        ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', await publicKey(), b64uBytes(parts[1]), new TextEncoder().encode(parts[0]));
+      } catch (_) { ok = false; }
+      if (!ok) throw new Error('bad');
+      const p = JSON.parse(new TextDecoder().decode(b64uBytes(parts[0])));
+      if (p.a !== PASS_AUDIENCE) throw new Error('bad');
+      const email = String(p.e || '').toLowerCase();
+      if (!email.endsWith('@' + AUTH.domain)) { const err = new Error('domain'); err.email = email; throw err; }
+      if (!(p.x > Date.now())) throw new Error('expired');
+      return { email, until: p.x };
+    }
+    function passError(err) {
+      const s = T();
+      return ({ crypto: s.noCrypto, expired: s.expired, domain: s.wrongDomain(err.email || '?') })[err.message] || s.badToken;
     }
 
     function gateError(msg) { const e = $('gateErr'); e.textContent = msg || ''; e.hidden = !msg; }
 
-    let gsiLoading = false;
-    function loadGsi() {
-      if (!AUTH.clientId) { gateError(T().notConfigured); return; }
-      if (window.google && google.accounts && google.accounts.id) { initGsi(); return; }
-      if (gsiLoading) return;
-      gsiLoading = true;
-      const sc = document.createElement('script');
-      sc.src = 'https://accounts.google.com/gsi/client';
-      sc.async = true;
-      sc.onload = () => { gsiLoading = false; initGsi(); };
-      sc.onerror = () => { gsiLoading = false; sc.remove(); gateError(T().gsiFail); };
-      document.head.appendChild(sc);
+    function signInHref() {
+      const back = location.href.split('#')[0].split('?')[0];
+      return AUTH.signInUrl + (AUTH.signInUrl.includes('?') ? '&' : '?') + 'r=' + encodeURIComponent(back);
     }
 
-    function initGsi() {
-      gateError('');
-      google.accounts.id.initialize({
-        client_id: AUTH.clientId,
-        callback: onCredential,
-        hd: AUTH.domain,            // account chooser shows airasia.com accounts first
-        auto_select: true,          // returning users are signed straight back in
-        cancel_on_tap_outside: false,
-        use_fedcm_for_prompt: true
-      });
-      const light = document.documentElement.dataset.theme === 'light' ||
-        (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: light)').matches);
-      $('gsiBtn').innerHTML = '';
-      google.accounts.id.renderButton($('gsiBtn'), {
-        type: 'standard', theme: light ? 'outline' : 'filled_black', size: 'large',
-        shape: 'pill', text: 'signin_with', logo_alignment: 'left', width: 280,
-        locale: 'en'
-      });
-      google.accounts.id.prompt();
-    }
-
-    function onCredential(resp) {
-      let p;
-      try { p = decodeJwt(resp.credential); } catch (_) { gateError(T().badToken); return; }
-      const fresh = p.exp * 1000 > Date.now();
-      const issuer = p.iss === 'https://accounts.google.com' || p.iss === 'accounts.google.com';
-      if (!fresh || !issuer || p.aud !== AUTH.clientId) { gateError(T().badToken); return; }
-      const email = String(p.email || '');
-      if (!p.email_verified || p.hd !== AUTH.domain || !domainRe.test(email)) {
-        try { google.accounts.id.disableAutoSelect(); } catch (_) {}
-        gateError(T().wrongDomain(email || '?'));
-        return;
-      }
-      const session = { email, name: p.name || email, picture: p.picture || '', until: Date.now() + AUTH.sessionDays * 864e5 };
-      store.set('session', session);
-      unlock(session);
-    }
-
-    function lock() {
+    function lock(msg) {
       document.body.classList.add('locked');
       $('gate').hidden = false;
       $('tools').innerHTML = '';
       document.querySelectorAll('dialog[open]').forEach(d => d.close());
-      if (!navigator.onLine) { gateError(T().noConn); addEventListener('online', loadGsi, { once: true }); return; }
-      loadGsi();
+      if (!AUTH.signInUrl) { $('signInBtn').hidden = true; gateError(T().notConfigured); return; }
+      $('signInBtn').hidden = false;
+      $('signInBtn').href = signInHref();
+      gateError(msg || '');
     }
 
     function unlock(s) {
       document.body.classList.remove('locked');
       $('gate').hidden = true;
       gateError('');
-      $('accName').textContent = s.name;
-      $('accEmail').textContent = s.email;
-      $('accPic').hidden = !s.picture;
-      if (s.picture) $('accPic').src = s.picture;
+      $('accName').textContent = s.email ? s.email.split('@')[0] : '';
+      $('accEmail').textContent = s.email || '';
       renderNotice();
       renderTools();
     }
 
-    $('signOutBtn').onclick = () => {
-      const s = store.get('session', null);
-      store.set('session', null);
+    // Accept a pass (from the return link, a pasted code, or another tab), then open up.
+    async function acceptPass(pass, announce) {
       try {
-        google.accounts.id.disableAutoSelect();
-        if (s && s.email) google.accounts.id.revoke(s.email, () => {});
-      } catch (_) {}
-      lock();
-      toast(T().signedOut);
-    };
+        const s = await verifyPass(pass);
+        store.set('pass', pass.trim());
+        unlock(s);
+        if (announce) toast(T().signedIn);
+        return true;
+      } catch (err) {
+        store.set('pass', null);
+        lock(passError(err));
+        return false;
+      }
+    }
+
+    $('codeBtn').onclick = () => { const v = $('codeIn').value.trim(); if (v) acceptPass(v, true).then(ok => { if (ok) $('codeIn').value = ''; }); };
+    $('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('codeBtn').click(); });
+
+    // Signed in from another window (e.g. the browser tab the sign-in page returned to)
+    addEventListener('storage', e => {
+      if (e.key === 'uld.pass' && e.newValue && document.body.classList.contains('locked')) {
+        try { acceptPass(JSON.parse(e.newValue), true); } catch (_) {}
+      }
+    });
+
+    $('signOutBtn').onclick = () => { store.set('pass', null); lock(); toast(T().signedOut); };
+
+    // Pass arrives in the address while the page is already open
+    function takePassFromHash() {
+      const m = location.hash.match(/[#&]uldpass=([^&]+)/);
+      if (!m) return null;
+      history.replaceState(null, '', location.pathname + location.search);   // keep the pass out of the address bar
+      return decodeURIComponent(m[1]);
+    }
+    addEventListener('hashchange', () => { const ps = takePassFromHash(); if (ps && AUTH.enabled) acceptPass(ps, true); });
 
     /* =====================================================================
        BOOT
@@ -979,8 +1006,15 @@
     $('gateLogo').src = document.querySelector('header .logo img').src;
     applyTheme();
     applyText();
-    const saved = store.get('session', null);
-    if (validSession(saved)) unlock(saved); else { store.set('session', null); lock(); }
+    try { localStorage.removeItem('uld.session'); } catch (_) {}
+    (async () => {
+      if (!AUTH.enabled) { $('accountField').hidden = true; unlock({ email: '' }); return; }
+      document.body.classList.add('locked');          // hide tools until the pass is checked
+      const fromLink = takePassFromHash();
+      if (fromLink) { await acceptPass(fromLink, true); return; }
+      const saved = store.get('pass', null);
+      if (saved) await acceptPass(saved, false); else lock();
+    })();
   </script>
 </body>
 </html>
