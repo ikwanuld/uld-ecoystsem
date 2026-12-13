@@ -296,6 +296,25 @@
     .qr-name { font-weight: 700; font-size: 1.05rem; }
     .qr-url { font-size: .78rem; color: var(--muted); word-break: break-all; max-width: 300px; }
 
+    /* ================= Sign-in gate ================= */
+    body.locked main { display: none; }
+    .gate { min-height: calc(100vh - 6rem); justify-content: center; align-items: center; text-align: center; gap: 1rem; max-width: 380px; }
+    .gate .sub { max-width: 30ch; line-height: 1.5; }
+    .gsi-slot { min-height: 44px; display: grid; place-items: center; margin-top: .5rem; }
+    .gate-err {
+      font-size: .86rem; line-height: 1.5; color: var(--text); text-align: left;
+      padding: .75rem 1rem; border-radius: 12px; width: 100%;
+      background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+      border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+    }
+    .gate-note { font-size: .75rem; color: var(--faint); }
+    .account { display: flex; align-items: center; gap: .75rem; padding: .7rem .8rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+    .account img { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 auto; background: var(--card); }
+    .account .who { flex: 1; min-width: 0; }
+    .account .who b { display: block; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .account .who span { display: block; font-size: .78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .account .btn { flex: 0 0 auto; min-height: 40px; padding: .5rem .85rem; font-size: .82rem; }
+
     /* ================= Toast ================= */
     .toast {
       position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 1.25rem); z-index: 10;
@@ -311,6 +330,16 @@
   </style>
 </head>
 <body>
+  <!-- Sign-in gate: only @airasia.com Google accounts get past this -->
+  <section class="wrap gate" id="gate" hidden aria-labelledby="gateTitle">
+    <div class="logo"><img id="gateLogo" alt="Teleport" width="84" height="84"></div>
+    <h1 id="gateTitle">Teleport KUL · ULD Tools</h1>
+    <p class="sub" data-i18n="gateSub"></p>
+    <div class="gsi-slot" id="gsiBtn"></div>
+    <p class="gate-err" id="gateErr" role="alert" hidden></p>
+    <p class="gate-note" data-i18n="gateNote"></p>
+  </section>
+
   <main class="wrap">
 
     <div class="topbar">
@@ -365,12 +394,6 @@
       <button class="icon-btn" data-close data-i18n-label="close"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="field">
-      <div class="field-label" data-i18n="language"></div>
-      <div class="seg" data-setting="lang">
-        <button data-v="en">English</button><button data-v="ms">Bahasa Melayu</button>
-      </div>
-    </div>
-    <div class="field">
       <div class="field-label" data-i18n="theme"></div>
       <div class="seg" data-setting="theme">
         <button data-v="auto" data-i18n="auto"></button><button data-v="light" data-i18n="light"></button><button data-v="dark" data-i18n="dark"></button>
@@ -388,6 +411,14 @@
         <button data-v="app" data-i18n="inApp"></button><button data-v="tab" data-i18n="newTab"></button>
       </div>
       <p class="field-help" data-i18n="openHelp"></p>
+    </div>
+    <div class="field">
+      <div class="field-label" data-i18n="account"></div>
+      <div class="account">
+        <img id="accPic" alt="" width="36" height="36" referrerpolicy="no-referrer">
+        <div class="who"><b id="accName"></b><span id="accEmail"></span></div>
+        <button class="btn" id="signOutBtn" data-i18n="signOut"></button>
+      </div>
     </div>
     <button class="btn" id="resetBtn" style="width:100%">
       <svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -421,8 +452,18 @@
 
     // Bump this on every change. The service worker uses it as its cache
     // name, so phones pick up the new version automatically.
-    const APP_VERSION = '2.1.3';
-    const LAST_UPDATED = '2026-10-22';
+    const APP_VERSION = '2.2.1';
+    const LAST_UPDATED = '2026-12-13';
+
+    // Sign-in: only Google accounts on this domain can open the hub.
+    // clientId: OAuth 2.0 "Web application" Client ID from Google Cloud Console
+    //           (Authorised JavaScript origin = the address the hub is hosted on).
+    // sessionDays: how long a sign-in is remembered on each phone.
+    const AUTH = {
+      clientId: '', // TODO: paste your Client ID, e.g. '1234567890-abc123.apps.googleusercontent.com'
+      domain: 'airasia.com',
+      sessionDays: 30
+    };
 
     // Banner at the top. Set to null to hide.
     // id: change it for each new notice (dismissals are remembered per id)
@@ -431,14 +472,13 @@
       id: 'v2-launch',
       type: 'info',
       until: '2026-10-31',
-      en: 'New: search, pin your favourite tools, and a QR code for every app.',
-      ms: 'Baharu: carian, pin app kegemaran anda, dan kod QR untuk setiap app.'
+      en: 'New: search, pin your favourite tools, and a QR code for every app.'
     };
 
     // Section headings (key → label per language)
     const SECTIONS = {
-      ops:     { en: 'Daily Operations', ms: 'Operasi Harian' },
-      reports: { en: 'Reports',          ms: 'Laporan' }
+      ops:     { en: 'Daily Operations' },
+      reports: { en: 'Reports' }
     };
 
     // One object per tool.
@@ -449,38 +489,38 @@
     const TOOLS = [
       {
         id: 'waypoint', section: 'ops', name: 'UCM',
-        desc: { en: 'Waypoint', ms: 'Borang Digital UCM — rekod pergerakan ULD' },
+        desc: { en: 'Waypoint' },
         url: 'https://script.google.com/a/macros/airasia.com/s/AKfycbyTZs6aTQa3ThASeaKkOci5aBZc7sHMdeqiar2VWQQzILfVfxcEXvKFSs6rzFcsmw/exec',
         icon: 'route', color: '#6366f1', keywords: 'ucm transfer movement form'
       },
       {
         id: 'sweep', section: 'ops', name: 'SCM',
-        desc: { en: 'ULD Sweep Mobile', ms: 'Rekod SCM — semak ULD semasa sweep' },
+        desc: { en: 'ULD Sweep Mobile' },
         url: 'https://script.google.com/a/macros/airasia.com/s/AKfycby6dpU2PnJvibeN1HkUGAIBGO5XiZJGtRatG3XBAi3A5FrWNyhH3NdZEQ4en2hx5bCg9w/exec',
         icon: 'scan', color: '#14b8a6', keywords: 'scm stock count sweep checker'
       },
       {
         id: 'luc', section: 'ops', name: 'LUC',
-        desc: { en: 'relay.', ms: 'Kemas kini LUC IN dan OUT antara pihak' },
+        desc: { en: 'relay.' },
         url: 'https://script.google.com/a/macros/airasia.com/s/AKfycbwcUefNr38d8VYV4QeRB-neCNSP1JhKuFnCNPPD3iHDWx_AwWhMxAJuZotQpUg3gg-A/exec',
         icon: 'swap', color: '#a855f7', keywords: 'luc uld local transfer control in out handover party'
       },
       {
         id: 'cpm', section: 'ops', name: 'CPM',
-        desc: { en: 'Container/Pallet Distribution Message', ms: 'Mesej Agihan Kontena/Palet' },
+        desc: { en: 'Container/Pallet Distribution Message' },
         url: '', // TODO: add the CPM web app URL, then remove status
         icon: 'doc', color: '#0ea5e9', status: 'soon', keywords: 'cpm a330 d7 utilisation'
       },
       {
         id: 'edr', section: 'reports', name: 'Report Excessive Damage',
-        desc: { en: 'EDR — report ULD damage', ms: 'EDR — lapor kerosakan ULD' },
+        desc: { en: 'EDR — report ULD damage' },
         url: 'https://script.google.com/a/macros/airasia.com/s/AKfycbwi9Y4-fJhbeQbpe8GLy5SGPVa26msLce-03H2nmbBFUXkQ_g9Sb5DOEhwNjYAZrizWpQ/exec',
         icon: 'alert', color: '#e11d48', keywords: 'edr damage broken repair'
       }
     ];
 
     /* =====================================================================
-       TEXT — English and Bahasa Melayu
+       TEXT
        ===================================================================== */
     const STR = {
       en: {
@@ -504,30 +544,14 @@
         reset: 'Clear pinned tools', cleared: 'Pinned tools cleared',
         qrBtn: 'Show QR code', qrHead: 'QR codes', qrHub: 'ULD Tools hub', qrSub: 'Point a phone camera at this code',
         qrSubTool: 'Scan, then sign in with an @airasia.com account', copyLink: 'Copy link',
-        dismiss: 'Dismiss'
-      },
-      ms: {
-        sub: 'Semua web app ULD di satu tempat', online: 'Dalam talian', offline: 'Luar talian',
-        active: n => `${n} app aktif`, search: 'Cari app…', clear: 'Kosongkan carian',
-        pinned: 'Dipin', results: 'Hasil carian', noMatch: q => `Tiada app sepadan dengan “${q}”`,
-        pin: 'Pin ke atas', unpin: 'Nyahpin', pinnedToast: 'Dipin ke atas', unpinnedToast: 'Pin dibuang',
-        status: { soon: 'Akan datang', maintenance: 'Penyelenggaraan', updated: 'Dikemas kini', new: 'Baharu' },
-        install: 'Pasang App', share: 'Kongsi',
-        iosHint: 'Untuk pasang di iPhone: tekan <b>Share</b> di Safari, kemudian <b>Add to Home Screen</b>.',
-        footer1: 'Teleport · Stesen KUL · Operasi ULD',
-        footer2: 'Log masuk dengan akaun <b>@airasia.com</b> untuk buka app',
-        version: (v, d) => `v${v} · Dikemas kini ${d}`, checkUpdate: 'Semak kemas kini',
-        checking: 'Menyemak kemas kini…', upToDate: 'Anda guna versi terkini', newVersion: 'Versi baharu tersedia', reload: 'Muat semula',
-        backOnline: 'Kembali dalam talian', noConn: 'Tiada sambungan — app memerlukan internet',
-        installed: 'Dipasang!', linkCopied: 'Pautan disalin',
-        settings: 'Tetapan', close: 'Tutup', language: 'Bahasa', theme: 'Tema',
-        auto: 'Auto', light: 'Cerah', dark: 'Gelap', layout: 'Susun atur', list: 'Senarai', grid: 'Grid',
-        openIn: 'Buka app', inApp: 'Dalam app ini', newTab: 'Tab baharu',
-        openHelp: '“Dalam app ini” membuka app dalam tetingkap sama — guna Back atau bar ✕ untuk kembali.',
-        reset: 'Kosongkan app dipin', cleared: 'App dipin dikosongkan',
-        qrBtn: 'Tunjuk kod QR', qrHead: 'Kod QR', qrHub: 'Hab ULD Tools', qrSub: 'Halakan kamera telefon pada kod ini',
-        qrSubTool: 'Imbas, kemudian log masuk dengan akaun @airasia.com', copyLink: 'Salin pautan',
-        dismiss: 'Tutup'
+        dismiss: 'Dismiss',
+        gateSub: 'Sign in with your @airasia.com Google account to continue.',
+        gateNote: 'Only airasia.com accounts can open this page.',
+        wrongDomain: e => `${e} is not an @airasia.com account. Please sign in with your work account.`,
+        notConfigured: 'Sign-in is not set up yet. Add the Google Client ID to AUTH in index.html.',
+        gsiFail: 'Could not load Google sign-in. Check your connection and try again.',
+        badToken: 'Sign-in could not be verified. Please try again.',
+        account: 'Account', signOut: 'Sign out', signedOut: 'Signed out'
       }
     };
 
@@ -561,7 +585,7 @@
     };
     const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     const state = {
-      lang:   store.get('lang', 'en'),
+      lang:   'en',
       theme:  (() => { try { return localStorage.getItem('uld.theme') || 'auto'; } catch (_) { return 'auto'; } })(),
       layout: store.get('layout', 'list'),
       open:   store.get('open', isStandalone ? 'app' : 'tab'),
@@ -570,6 +594,7 @@
       q: ''
     };
     try { localStorage.removeItem('uld.recent'); } catch (_) {}
+    try { localStorage.removeItem('uld.lang'); } catch (_) {}
     const T = () => STR[state.lang] || STR.en;
     const L = v => (v && typeof v === 'object') ? (v[state.lang] || v.en) : (v || '');
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -588,7 +613,7 @@
       document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = s[el.dataset.i18nPh]; });
       $('countPill').textContent = s.active(TOOLS.filter(t => t.url).length);
       const d = new Date(LAST_UPDATED + 'T00:00:00');
-      $('versionLine').textContent = s.version(APP_VERSION, d.toLocaleDateString(state.lang === 'ms' ? 'ms-MY' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
+      $('versionLine').textContent = s.version(APP_VERSION, d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
       updateNet(false);
     }
 
@@ -716,8 +741,7 @@
       const key = seg.dataset.setting;
       state[key] = b.dataset.v;
       if (key === 'theme') applyTheme(); else store.set(key, state[key]);
-      if (key === 'lang') { applyText(); renderNotice(); }
-      renderTools(); syncSeg();
+            renderTools(); syncSeg();
     }));
     $('setBtn').onclick = () => { syncSeg(); $('setDlg').showModal(); };
     $('resetBtn').onclick = () => {
@@ -849,12 +873,114 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(true); });
 
     /* =====================================================================
+       SIGN-IN GATE (Google Identity Services)
+       Note: this runs in the browser. It keeps outsiders off the page, but the
+       page source itself is still downloadable. The apps behind the links are
+       protected separately by Google (airasia.com-only Apps Script deployments).
+       ===================================================================== */
+    const domainRe = new RegExp('@' + AUTH.domain.replace(/\./g, '\\.') + '$', 'i');
+    function validSession(s) { return !!(s && s.email && domainRe.test(s.email) && s.until > Date.now()); }
+
+    function decodeJwt(token) {
+      const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(part + '==='.slice((part.length + 3) % 4));
+      return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    }
+
+    function gateError(msg) { const e = $('gateErr'); e.textContent = msg || ''; e.hidden = !msg; }
+
+    let gsiLoading = false;
+    function loadGsi() {
+      if (!AUTH.clientId) { gateError(T().notConfigured); return; }
+      if (window.google && google.accounts && google.accounts.id) { initGsi(); return; }
+      if (gsiLoading) return;
+      gsiLoading = true;
+      const sc = document.createElement('script');
+      sc.src = 'https://accounts.google.com/gsi/client';
+      sc.async = true;
+      sc.onload = () => { gsiLoading = false; initGsi(); };
+      sc.onerror = () => { gsiLoading = false; sc.remove(); gateError(T().gsiFail); };
+      document.head.appendChild(sc);
+    }
+
+    function initGsi() {
+      gateError('');
+      google.accounts.id.initialize({
+        client_id: AUTH.clientId,
+        callback: onCredential,
+        hd: AUTH.domain,            // account chooser shows airasia.com accounts first
+        auto_select: true,          // returning users are signed straight back in
+        cancel_on_tap_outside: false,
+        use_fedcm_for_prompt: true
+      });
+      const light = document.documentElement.dataset.theme === 'light' ||
+        (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: light)').matches);
+      $('gsiBtn').innerHTML = '';
+      google.accounts.id.renderButton($('gsiBtn'), {
+        type: 'standard', theme: light ? 'outline' : 'filled_black', size: 'large',
+        shape: 'pill', text: 'signin_with', logo_alignment: 'left', width: 280,
+        locale: 'en'
+      });
+      google.accounts.id.prompt();
+    }
+
+    function onCredential(resp) {
+      let p;
+      try { p = decodeJwt(resp.credential); } catch (_) { gateError(T().badToken); return; }
+      const fresh = p.exp * 1000 > Date.now();
+      const issuer = p.iss === 'https://accounts.google.com' || p.iss === 'accounts.google.com';
+      if (!fresh || !issuer || p.aud !== AUTH.clientId) { gateError(T().badToken); return; }
+      const email = String(p.email || '');
+      if (!p.email_verified || p.hd !== AUTH.domain || !domainRe.test(email)) {
+        try { google.accounts.id.disableAutoSelect(); } catch (_) {}
+        gateError(T().wrongDomain(email || '?'));
+        return;
+      }
+      const session = { email, name: p.name || email, picture: p.picture || '', until: Date.now() + AUTH.sessionDays * 864e5 };
+      store.set('session', session);
+      unlock(session);
+    }
+
+    function lock() {
+      document.body.classList.add('locked');
+      $('gate').hidden = false;
+      $('tools').innerHTML = '';
+      document.querySelectorAll('dialog[open]').forEach(d => d.close());
+      if (!navigator.onLine) { gateError(T().noConn); addEventListener('online', loadGsi, { once: true }); return; }
+      loadGsi();
+    }
+
+    function unlock(s) {
+      document.body.classList.remove('locked');
+      $('gate').hidden = true;
+      gateError('');
+      $('accName').textContent = s.name;
+      $('accEmail').textContent = s.email;
+      $('accPic').hidden = !s.picture;
+      if (s.picture) $('accPic').src = s.picture;
+      renderNotice();
+      renderTools();
+    }
+
+    $('signOutBtn').onclick = () => {
+      const s = store.get('session', null);
+      store.set('session', null);
+      try {
+        google.accounts.id.disableAutoSelect();
+        if (s && s.email) google.accounts.id.revoke(s.email, () => {});
+      } catch (_) {}
+      lock();
+      toast(T().signedOut);
+    };
+
+    /* =====================================================================
        BOOT
        ===================================================================== */
+    $('gateLogo').src = document.querySelector('header .logo img').src;
     applyTheme();
     applyText();
-    renderNotice();
-    renderTools();
+    const saved = store.get('session', null);
+    if (validSession(saved)) unlock(saved); else { store.set('session', null); lock(); }
   </script>
 </body>
 </html>
