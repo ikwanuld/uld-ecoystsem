@@ -135,6 +135,10 @@
       padding: .3rem .7rem; border-radius: 999px;
       background: var(--surface); border: 1px solid var(--border);
     }
+    .user-pill { cursor: pointer; font: inherit; font-size: .75rem; font-weight: 600; color: var(--text); max-width: 100%; }
+    .user-pill svg { width: 13px; height: 13px; color: var(--ok); }
+    .user-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .user-pill:hover { background: var(--card-hover); }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
     .pill.offline .dot { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 
@@ -368,6 +372,10 @@
       <div class="pills">
         <span class="pill" id="netPill"><span class="dot"></span><span id="netText"></span></span>
         <span class="pill" id="countPill"></span>
+        <button class="pill user-pill" id="userPill" hidden>
+          <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+          <span id="userEmail"></span>
+        </button>
       </div>
     </header>
 
@@ -465,7 +473,7 @@
 
     // Bump this on every change. The service worker uses it as its cache
     // name, so phones pick up the new version automatically.
-    const APP_VERSION = '2.3.0';
+    const APP_VERSION = '2.3.1';
     const LAST_UPDATED = '2026-12-13';
 
     // Sign-in: only @airasia.com accounts can open the hub.
@@ -475,8 +483,8 @@
     // enabled:   set to true once signInUrl is filled in.
     // signInUrl: the /exec URL of the sign-in web app.
     const AUTH = {
-      enabled: false,
-      signInUrl: 'https://script.google.com/a/macros/airasia.com/s/AKfycby7BJp8utoo9d1HhOFpsMZr-A4OOGkEn1m_E0RqVev99c7hutgEmm3F-Rz2BSXaBCxD/exec', // TODO: e.g. 'https://script.google.com/a/macros/airasia.com/s/AKfy.../exec'
+      enabled: true,
+      signInUrl: 'https://script.google.com/a/macros/airasia.com/s/AKfycby7BJp8utoo9d1HhOFpsMZr-A4OOGkEn1m_E0RqVev99c7hutgEmm3F-Rz2BSXaBCxD/exec',
       domain: 'airasia.com',
       publicKey: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApAEd3WGjFkjPCtCTGEUWsR08Ic/qYWjASAKnDOTIImDqLpS4rLUvmZ0oCkjfeOuDJUKe8BTKxWQsPDv/osiesDgBl3frwtsIoypSL+Pmezq+j4WW6Jjia5Fg50eQmkMamsiR1ncpkgC0gsSJd0DEuJBJt/xx3/vOD4fjicovpnqPqsmPRwKzGL0HNAaWBJDOh9J3zgHr9lAxmGiL8F37aQEXJ1LZG7rnfpROqU6vTQPMMle4vKOCHz/l0r/tgzgZ/LQtIUrM/7CE4yq68Iz19UsUR+njUoYkuxo5o8FiILfUWN2OB4Y9YRfqaIRK2NVaxygd80I40IGJzLOpT3gqjQIDAQAB'
     };
@@ -570,7 +578,7 @@
         badToken: 'This sign-in could not be verified. Please sign in again.',
         expired: 'Your sign-in has expired. Please sign in again.',
         noCrypto: 'This browser cannot check sign-ins. Open the hub over https in Chrome or Safari.',
-        signedIn: 'Signed in',
+        signedIn: 'Signed in', signedInAs: e => `Signed in as ${e}`,
         account: 'Account', signOut: 'Sign out', signedOut: 'Signed out'
       }
     };
@@ -764,6 +772,7 @@
             renderTools(); syncSeg();
     }));
     $('setBtn').onclick = () => { syncSeg(); $('setDlg').showModal(); };
+    $('userPill').onclick = () => $('setBtn').click();
     $('resetBtn').onclick = () => {
       state.pins = []; store.set('pins', []);
       renderTools(); toast(T().cleared);
@@ -947,6 +956,7 @@
       document.body.classList.add('locked');
       $('gate').hidden = false;
       $('tools').innerHTML = '';
+      $('userPill').hidden = true; $('userEmail').textContent = '';
       document.querySelectorAll('dialog[open]').forEach(d => d.close());
       if (!AUTH.signInUrl) { $('signInBtn').hidden = true; gateError(T().notConfigured); return; }
       $('signInBtn').hidden = false;
@@ -960,6 +970,9 @@
       gateError('');
       $('accName').textContent = s.email ? s.email.split('@')[0] : '';
       $('accEmail').textContent = s.email || '';
+      $('userPill').hidden = !s.email;
+      $('userEmail').textContent = s.email || '';
+      $('userPill').title = s.email ? T().signedInAs(s.email) : '';
       renderNotice();
       renderTools();
     }
